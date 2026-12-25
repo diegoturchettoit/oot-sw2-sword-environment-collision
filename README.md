@@ -1,15 +1,17 @@
 # Sword Environment Collision — Ocarina of Time (Switch 2)
 
-An ExeFS-only code mod for *The Legend of Zelda: Ocarina of Time* (Nintendo Switch 2) that causes Link's melee weapons to **stagger/recoil against solid environment walls** using the same `GuardJustRepelled` (`"CutReverse"`) reaction triggered when hitting a parrying enemy.
+An ExeFS-only code mod for *The Legend of Zelda: Ocarina of Time* (Nintendo Switch 2) that causes Link's melee weapons to **stagger/recoil against solid environment walls** using the same `GuardJustRepelled` reaction triggered when hitting a parrying enemy.
 
 ## Features
-- **Enemy-Parry Stagger on Wall Impact:** Hitting a wall mid-swing triggers `ExecutePlayerReactionGuardJustRepelled` (`"CutReverse"` + `"PlayerGuard"` rumble/feedback and root-motion knockback).
+- **Enemy-Parry Stagger on Wall Impact:** Hitting a wall mid-swing triggers `ExecutePlayerReactionGuardJustRepelled` (`"CutReverse"` for swords/hammer, `"GuardBreak"` for Deku Stick, plus `"PlayerGuard"` haptic rumble and backward root-motion knockback).
 - **Weapon Scope:** Applies to **all swords** (Kokiri Sword, Master Sword, Giant's Knife, Biggoron's Sword), **Deku Stick**, and **Megaton Hammer**, while excluding non-melee C-items.
 - **Active-Attack-Only Gating:** Only triggers while Link is executing a melee attack (`BasicAttack`, `JumpAttack`, `DodgeAttack`, etc.) — running, walking, or idling near walls with a weapon unsheathed never triggers false collisions.
-- **Gameplay Safeguards:**
-  - **Floor & Stair Clearance:** Casts a horizontal ray at blade-tip height and ignores tips below `player.y + 0.30f`, avoiding false staggers on floors, slopes, stairs, and Jump Attack ground slams.
+- **Stair, Slope & Gameplay Safeguards:**
+  - **Vertical-Wall Normal Filter:** Inspects the raycast `hitNormal.y` and ignores walkable ramps, slopes, and ramp-based stairs (`|hitNormal.y| > 0.35f`).
+  - **Sword-Only 85% Raycast Tip Pullback:** Pulls the environment raycast endpoint back to 85% of the link-to-tip distance for swords (slot `0`) to prevent stair-riser and doorway grazing, while retaining **100% of the sword's real combat hitbox**. Deku Stick and Megaton Hammer keep 100% ray length.
+  - **Floor Clearance:** Ignores tips below `player.y + 0.30f` to avoid false staggers on floors and Jump Attack ground slams.
   - **Enemy/Actor Priority:** Skips wall recoil on frames where the weapon's attack sensor hit an enemy, pot, bush, or switch.
-  - **Spin Attack Exemption:** Preserves vanilla's Spin Attack (`SpinAttack` `0x75` / `ChargeAttack` `0x77`) exemption so charged spins do not snag awkwardly in tight corridors.
+  - **Spin Attack Exemption:** Keeps Spin Attack (`SpinAttack` `0x75` / `ChargeAttack` `0x77`) exempt.
 - **ExeFS-Only:** Zero RomFS edits — compatible with texture, model, and HUD mods.
 
 ## Supported Versions
@@ -29,10 +31,9 @@ Longshot v4.3+ natively applies ExeFS `.pchtxt` patches during build:
 Should work on other recomp projects targeting the same game version (`1.1.1` / `v131072`) with ExeFS `.pchtxt` support.
 
 ## How It Works
-1. **Reaction Hook (`main+0x0082BE60`, VMA `0x8084be60`):** Inside `SelectorPlayerSchedulerReaction::selectChild`, replaces the `playerComp->flags_30 & 0x80` test (`ldrb w8, [x20, #0x30]; tbnz w8, #7, 0x8084c134`) with a call to `check_sword_env_collision` (`bl 0x83c66200; cbnz w0, 0x8084c134`).
-2. **Environment Collision Helper (`main+0x03C46200`, VMA `0x83c66200`, 440 bytes):** Placed in the unused zero-filled `.text` tail padding (`0x83c661d0..0x83c67000`):
+1. **Reaction Hook (`main+0x0082BE60`, VMA `0x8084be60`):** Inside `SelectorPlayerSchedulerReaction::selectChild`, replaces the `playerComp->flags_30 & 0x80` check with `bl 0x83c66200; cbnz w0, 0x8084c134`.
+2. **Deku Stick Recoil Animation Hook (`main+0x027FB148`, VMA `0x8281b148`):** Inside `ExecutePlayerReactionGuardJustRepelled::enter_`, redirects `PlayerComponent_requestAnimState` to `0x83c66500`, substituting `"GuardBreak"` (`0x849e7468`) when Deku Stick is active (`equippedItemId == 0` and slot `0` is not drawn) so Deku Stick plays a full stagger/knockback animation.
+3. **Environment Collision Helper (`main+0x03C46200`, VMA `0x83c66200`, 628 bytes):**
    - Preserves vanilla `playerComp->flags_30 & 0x80` recoil.
-   - Requires an active melee attack `ActionId` (`0x70..0x74`, `0x76`, `0x78`, `0x7c`, `0x7d`, or `0xf2`, excluding `0x75`/`0x77` Spin Attack and all non-attack movement states).
-   - Verifies a drawn melee weapon (`isWeaponDrawn` at `0x804c8a60`) for slot 0 (swords) or slot 1 with `equippedItemId == 0` (Deku Stick) or `7` (Megaton Hammer).
-   - Checks `hasWeaponSensorHit` (`0x804ca590`) to preserve actor/enemy-hit priority.
-   - Queries the weapon tip world transform via `getWeaponTipMtx` (`0x80e87c40`), enforces `tip.y >= player.y + 0.30f`, builds a player-excluding filter via `getRayCastFilter` (`0x803f2dd0`), and casts a horizontal ray against static environment geometry (layer group `0x1a`) via `castRay` (`0x8061f750`).
+   - Requires an active melee attack `ActionId` (`0x70..0x74`, `0x76`, `0x78`, `0x7c`, `0x7d`, or `0xf2`) and a drawn melee weapon (`0x804c8a60`) in slot `0` (swords) or slot `1` (`DekuStick = 0` / `Hammer = 7`).
+   - Preserves actor/enemy-hit priority (`0x804ca590`), enforces `tip.y >= player.y + 0.30f`, applies 85% tip pullback for swords only, casts a horizontal ray into a stack-local `RayCast` via `Physics_castRay` (`0x8061f750`), and filters out ramps/stairs where `|hitNormal.y| > 0.35f`.
