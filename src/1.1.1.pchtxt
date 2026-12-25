@@ -1,0 +1,76 @@
+@nsobid-E0F3CCFAF50065AE4EA01EB5AEB13B1A45DA3348
+
+// The Legend of Zelda: Ocarina of Time (Switch 2, Title ID: 0400486024DEC000)
+// Version: 1.1.1 (v131072, NSO Build ID: E0F3CCFAF50065AE4EA01EB5AEB13B1A45DA3348)
+//
+// Sword Environment Collision Mod (ExeFS-only)
+//
+// Makes Link's melee weapons (Kokiri Sword, Master Sword, Giant's Knife,
+// Biggoron's Sword, Deku Stick, and Megaton Hammer) trigger the enemy-parry
+// stagger reaction (`GuardJustRepelled` / "CutReverse" with "PlayerGuard"
+// haptic feedback) when actively swinging into solid environment walls.
+//
+// 1. SelectorPlayerSchedulerReaction::selectChild hook (VMA 0x8084be60, main+0x0082BE60):
+//    - Originally tests `playerComp->flags_30 & 0x80` (`ldrb w8, [x20, #0x30];
+//      tbnz w8, #7, 0x8084c134`) to enter `GuardJustRepelled` ([x19, #0x32]).
+//    - Replaced with `bl 0x83c66200; cbnz w0, 0x8084c134` calling our helper.
+//
+// 2. check_sword_env_collision helper (VMA 0x83c66200, main+0x03C46200, 440 bytes):
+//    - Placed in unused zero-filled .text tail padding (0x83c661d0..0x83c67000).
+//    - Preserves vanilla `playerComp->flags_30 & 0x80` fast path.
+//    - Skips if already in reaction (`flags_e4c & 0x8`).
+//    - Strictly requires an active melee attack ActionId (BasicAttack 0x70,
+//      LargeAttack 0x71, JumpAttack 0x72, RideJumpAttack 0x73, RushAttack 0x74,
+//      DodgeAttack 0x76, DashAttack 0x78, ThrustAttack 0x7c, HoverBasicAttack
+//      0x7d, or InterruptHammer 0xf2). Prevents false collisions while merely
+//      running/walking/idling with a weapon unsheathed, and keeps Spin Attack
+//      (0x75 / 0x77) exempt.
+//    - Checks drawn melee weapon (`isWeaponDrawn` 0x804c8a60): slot 0 (all
+//      swords) or slot 1 with `equippedItemId == 0` (Deku Stick) or `7`
+//      (Megaton Hammer).
+//    - Actor/enemy-hit priority: skips if `hasWeaponSensorHit` (0x804ca590) is true.
+//    - Queries world-space weapon tip via `getWeaponTipMtx` (0x80e87c40).
+//    - Floor/stair clearance guard: skips if `tip.y < player.y + 0.30f`.
+//    - Casts a horizontal ray `(player.x, tip.y, player.z) -> (tip.x, tip.y, tip.z)`
+//      against static environment layer group `0x1a` via `castRay` (0x8061f750),
+//      excluding Link's own RigidBody via `getRayCastFilter` (0x803f2dd0).
+
+@flag print_values
+@flag offset_shift 0x100
+
+@enabled
+// Hook SelectorPlayerSchedulerReaction::selectChild (0x8084be60):
+//   ldrb w8, [x20, #0x30]; tbnz w8, #7, 0x8084c134
+//   -> bl 0x83c66200; cbnz w0, 0x8084c134
+0082BE60 E868D09480160035
+
+// Code cave: check_sword_env_collision (0x83c66200..0x83c663b8, 440 bytes)
+03C46200 88C24039280D383788327939280D1837
+03C46210 890E40F9E90C00B42A3941F9AA0C00B4
+03C46220 4BC540F96B0C00B46BE140F92B0C00B4
+03C46230 6C2940B96D4D40B99F690471AC018C1A
+03C46240 9FC90371E00000548DC10151BF350071
+03C46250 080B0054EE2B8652CE25CD1AAE0A0036
+03C46260 4B0141F96B0A00B4FF4302D1FD7B06A9
+03C46270 F55B07A9F76308A9FD830191F50309AA
+03C46280 F6030AAAF7030BAA18008052E00317AA
+03C46290 01008052F38921974001003788DA47B9
+03C462A0 680000341F1D007141070054E00317AA
+03C462B0 21008052EB892197C006003638008052
+03C462C0 E00317AAE103182AB290219720060037
+03C462D0 E00317AAE1030091E203182A59864897
+03C462E0 80050036E00F40BDE11F40BDE22F40BD
+03C462F0 0020201EE6040054A32243BD48339352
+03C46300 28D3A7720401271E6328241E2020231E
+03C46310 0B040054A81E43B9A92643B9E83300B9
+03C46320 E13700BDE93B00B9E04300BDE14700BD
+03C46330 E24B00BDFF2B00F9E3031FAAC82A40F9
+03C46340 880100B4081140F9480100B4080940F9
+03C46350 080100B4080540F9C80000B4001140F9
+03C46360 800000B4E84301919A321E97E3430191
+03C46370 E0C30091E1030191E2031FAA44038052
+03C46380 05008052F3E426970000001202000014
+03C46390 00008052F76348A9F55B47A9FD7B46A9
+03C463A0 FF430291C0035FD620008052C0035FD6
+03C463B0 00008052C0035FD6
+@stop
