@@ -5,9 +5,10 @@
 //
 // Sword Environment Collision Mod (ExeFS-only)
 //
-// Makes Link's melee weapons (Kokiri Sword, Master Sword, Giant's Knife,
-// Biggoron's Sword, Deku Stick, and Megaton Hammer) trigger a full stagger and
-// recoil reaction when actively swinging into solid environment walls.
+// Makes all 7 melee weapons (Kokiri Sword, Master Sword, Giant's Knife,
+// Broken Giant's Knife, Biggoron's Sword, Deku Stick, and Megaton Hammer)
+// trigger the enemy-parry stagger reaction (`GuardJustRepelled` / "CutReverse"
+// with "PlayerGuard" haptic feedback) when actively swinging into solid walls.
 //
 // 1. SelectorPlayerSchedulerReaction::selectChild hook (VMA 0x8084be60, main+0x0082BE60):
 //    - Originally tests `playerComp->flags_30 & 0x80` (`ldrb w8, [x20, #0x30];
@@ -16,30 +17,34 @@
 //
 // 2. ExecutePlayerReactionGuardJustRepelled::enter_ hook (VMA 0x8281b148, main+0x027FB148):
 //    - Originally calls `PlayerComponent_requestAnimState(player, 0, "CutReverse", 0xf, 0)`.
-//    - Replaced with `bl 0x83c66500` so Deku Stick (which has no "CutReverse" recoil
-//      clip in vanilla) plays "GuardBreak" (0x849e7468) for full stagger + knockback,
-//      while swords and Megaton Hammer continue playing "CutReverse".
+//    - Replaced with `bl 0x83c66540` so Deku Stick sets ASBlackboard `WeaponType`
+//      (`PlayerComponent+0x12fc`) = `1` (`WEAPON_TYPE_SMALL_SWORD`) right before
+//      requesting "CutReverse" — playing Young Link's exact compact Kokiri Sword
+//      recoil animation instead of no recoil or heavy GuardBreak.
 //
-// 3. check_sword_env_collision helper (VMA 0x83c66200, main+0x03C46200, 628 bytes):
+// 3. check_sword_env_collision helper (VMA 0x83c66200, main+0x03C46200, 680 bytes):
 //    - Preserves vanilla `playerComp->flags_30 & 0x80` fast path.
 //    - Strictly requires an active melee attack ActionId (0x70..0x74, 0x76, 0x78,
 //      0x7c, 0x7d, 0xf2; excludes Spin Attack 0x75/0x77 and all non-attack states).
-//    - Checks drawn melee weapon (`isWeaponDrawn` 0x804c8a60): slot 0 (all swords)
+//    - Checks drawn melee weapon (`isWeaponDrawn` 0x804c8a60): slot 0 (all 5 swords)
 //      or slot 1 with `equippedItemId == 0` (Deku Stick) or `7` (Megaton Hammer).
 //    - Actor/enemy-hit priority: skips if `hasWeaponSensorHit` (0x804ca590) is true.
 //    - Floor clearance guard: skips if `tip.y < player.y + 0.30f`.
-//    - Sword-only 85% raycast tip pullback (slot 0 only): pulls the horizontal
-//      environment raycast endpoint back to 85% of the link-to-tip distance to
-//      prevent stair-riser/edge grazing while keeping 100% of the sword's real
-//      combat hitbox intact. Deku Stick & Megaton Hammer keep 100%.
-//    - Vertical-wall normal filter: initializes a stack-local `RayCast`, casts
-//      against static environment layer group `0x1a` via `Physics_castRay`
-//      (0x8061f750) with Link's RigidBody excluded, and ignores sloped ramps/stairs
-//      where `|hitNormal.y| > 0.35f` (`[rc + 0x34]`).
+//    - Uniform 75% raycast pullback (all 7 melee weapons): pulls the horizontal
+//      environment raycast endpoint to 75% of the link-to-tip distance while
+//      keeping 100% of every weapon's real combat hitbox intact.
+//    - Two-ray wall-height check + vertical-wall normal filter:
+//      - Pass 0 casts horizontally at `tip.y` into a stack-local `PhysicsRayCast`
+//        via `Physics_castRay` (0x8061f750, excluding Link's RigidBody) and rejects
+//        ramps/slopes where `|hitNormal.y| > 0.35f`.
+//      - Pass 1 (only if Pass 0 hits) casts a confirmation ray at `tip.y + 0.45f`
+//        over the same horizontal span; stepped stair risers and low curbs miss
+//        in open air above the stairs, while true vertical walls hit both rays.
 //
-// 4. request_recoil_anim_state helper (VMA 0x83c66500, main+0x03C46500, 108 bytes):
-//    - When `equippedItemId == 0` and slot 0 (sword) is not drawn, substitutes
-//      "GuardBreak" (0x849e7468) for "CutReverse" and tail-calls `0x80953270`.
+// 4. request_recoil_anim_state helper (VMA 0x83c66540, main+0x03C46540, 156 bytes):
+//    - When `equippedItemId == 0` and slot 0 (sword) is not drawn, calls
+//      `ASBlackboard::setInt(bb, playerComp->asParamId_WeaponType, 1)` before
+//      tail-calling `PlayerComponent_requestAnimState` (0x80953270) with "CutReverse".
 
 @flag print_values
 @flag offset_shift 0x100
@@ -50,57 +55,63 @@
 0082BE60 E868D09480160035
 
 // Hook 2: ExecutePlayerReactionGuardJustRepelled::enter_ (0x8281b148)
-//   bl 0x80953270 -> bl 0x83c66500
-027FB148 EE2C5194
+//   bl 0x80953270 -> bl 0x83c66540
+027FB148 FE2C5194
 
-// Code cave 1: check_sword_env_collision (0x83c66200..0x83c66474, 628 bytes)
-03C46200 88C24039081338378832793908131837
-03C46210 890E40F9C91200B42A3941F98A1200B4
-03C46220 4BC540F94B1200B46BE140F90B1200B4
+// Code cave 1: check_sword_env_collision (0x83c66200..0x83c664a8, 680 bytes)
+03C46200 88C24039A814383788327939A8141837
+03C46210 890E40F9691400B42A3941F92A1400B4
+03C46220 4BC540F9EB1300B46BE140F9AB1300B4
 03C46230 6C2940B96D4D40B99F690471AC018C1A
 03C46240 9FC90371E00000548DC10151BF350071
-03C46250 E8100054EE2B8652CE25CD1A8E100036
-03C46260 4B0141F94B1000B4FD7BBDA9F55B01A9
-03C46270 F76302A9FD030091FF8307D1F50309AA
-03C46280 F6030AAAF7030BAA18008052E00317AA
-03C46290 01008052F38921974001003788DA47B9
-03C462A0 680000341F1D0071210D0054E00317AA
-03C462B0 21008052EB892197A00C003638008052
-03C462C0 E00317AAE103182AB2902197000C0037
-03C462D0 E00317AAE1030691E203182A59864897
-03C462E0 600B0036E08F41BDE19F41BDE2AF41BD
-03C462F0 0020201EC60A0054A32243BD48339352
-03C46300 28D3A7720401271E6328241E2020231E
-03C46310 EB090054A51E43BDA62643BD18010035
-03C46320 4833935228EBA7720701271E0038251E
+03C46250 88120054EE2B8652CE25CD1A2E120036
+03C46260 4B0141F9EB1100B4FD7BBCA9F55B01A9
+03C46270 F76302A9F91B00F9FD030091FF8307D1
+03C46280 F50309AAF6030AAAF7030BAA18008052
+03C46290 E00317AA01008052F289219740010037
+03C462A0 88DA47B9680000341F1D0071810E0054
+03C462B0 E00317AA21008052EA892197000E0036
+03C462C0 38008052E00317AAE103182AB1902197
+03C462D0 600D0037E00317AAE1030691E203182A
+03C462E0 58864897C00C0036E08F41BDE19F41BD
+03C462F0 E2AF41BD0020201E260C0054A32243BD
+03C46300 4833935228D3A7720401271E6328241E
+03C46310 2020231E4B0B0054A51E43BDA62643BD
+03C46320 0800805208E8A7720701271E0038251E
 03C46330 4238261E0014071F4218071FE5B301BD
 03C46340 E1B701BDE6BB01BDE0C301BDE1C701BD
-03C46350 E2CB01BDE8030091E90306911F7D81A8
-03C46360 1F0109EBC1FFFF54C881009008C10D91
-03C46370 080140F908410091E80300F908F0B752
-03C46380 E83F00B9E8A30491E83300F928008052
-03C46390 E89300B9E81701B9E8AF00F988008052
-03C463A0 E8630439888300B008011691080140F9
-03C463B0 08410091690080D2E8A712A90AF8BF12
-03C463C0 0B20A292EBFFE0F2EAAF13A9EAAF14A9
-03C463D0 FFEB00F9E3031FAAC82A40F9880100B4
-03C463E0 081140F9480100B4080940F9080100B4
-03C463F0 080540F9C80000B4001140F9800000B4
-03C46400 E843079173321E97E3430791E0C30691
-03C46410 E1030791E20300914403805205008052
-03C46420 CCE4269740010036E03740BD00C0201E
-03C46430 6866865268D6A7720101271E0020211E
-03C46440 6C000054200080520200001400008052
-03C46450 FF830791F76342A9F55B41A9FD7BC3A8
-03C46460 C0035FD620008052C0035FD600008052
-03C46470 C0035FD6
+03C46350 E2CB01BDFFEB00F9F9031FAAC82A40F9
+03C46360 880100B4081140F9480100B4080940F9
+03C46370 080100B4080540F9C80000B4001140F9
+03C46380 800000B4E843079192321E97F9430791
+03C46390 18008052E8030091E90306911F7D81A8
+03C463A0 1F0109EBC1FFFF54C881009008C10D91
+03C463B0 080140F908410091E80300F908F0B752
+03C463C0 E83F00B9E8A30491E83300F928008052
+03C463D0 E89300B9E81701B9E8AF00F988008052
+03C463E0 E8630439888300B008011691080140F9
+03C463F0 08410091690080D2E8A712A90AF8BF12
+03C46400 0B20A292EBFFE0F2EAAF13A9EAAF14A9
+03C46410 E0C30691E1030791E2030091E30319AA
+03C46420 4403805205008052CAE4269780020036
+03C46430 E03740BD00C0201E6866865268D6A772
+03C46440 0101271E0020211EAC01005458010035
+03C46450 E0B741BDC8CC8C52C8DCA7720101271E
+03C46460 0028211EE0B701BDE0C701BD38008052
+03C46470 C9FFFF17200080520200001400008052
+03C46480 FF830791F91B40F9F76342A9F55B41A9
+03C46490 FD7BC4A8C0035FD620008052C0035FD6
+03C464A0 00008052C0035FD6
 
-// Code cave 2: request_recoil_anim_state (0x83c66500..0x83c6656c, 108 bytes)
-03C46500 08D847B928030035090C40F9E90200B4
-03C46510 293941F9A90200B4290141F9690200B4
-03C46520 FF0301D1FD7B00A9E00701A9E20F02A9
-03C46530 E41B00F9FD030091E00309AA01008052
-03C46540 48892197E803002AE41B40F9E20F42A9
-03C46550 E00741A9FD7B40A9FF03019168000037
-03C46560 026C00B042A0119142B33317
+// Code cave 2: request_recoil_anim_state (0x83c66540..0x83c665dc, 156 bytes)
+03C46540 08D847B9A8040035090C40F9690400B4
+03C46550 2A3941F92A0400B44B0141F9EB0300B4
+03C46560 FF4301D1FD7B00A9E00701A9E20F02A9
+03C46570 E42B03A9FD030091E0030BAA01008052
+03C46580 3889219700020037EA1F40F9482140F9
+03C46590 A80100B4080D40F9680100B4080D40F9
+03C465A0 280100B4002140F9E00000B4E90B40F9
+03C465B0 21FD52B922008052080040F9083940F9
+03C465C0 00013FD6E42B43A9E20F42A9E00741A9
+03C465D0 FD7B40A9FF43019126B33317
 @stop
