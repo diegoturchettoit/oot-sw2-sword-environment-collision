@@ -3,7 +3,7 @@
 An ExeFS-only code mod for *The Legend of Zelda: Ocarina of Time* (Nintendo Switch 2) that causes all of Link's melee weapons to **stagger/recoil against solid environment walls** using the same `GuardJustRepelled` (`"CutReverse"`) reaction triggered when hitting a parrying enemy.
 
 ## Features
-- **Enemy-Parry Stagger on Wall Impact:** Hitting a wall mid-swing triggers `ExecutePlayerReactionGuardJustRepelled` (`"CutReverse"` + `"PlayerGuard"` haptic rumble and root-motion knockback). Deku Stick sets the AS blackboard `WeaponType` to `SmallSword` (`1`) so it plays Young Link's exact compact Kokiri Sword `"CutReverse"` recoil.
+- **Enemy-Parry Stagger & Impact Sound on Wall Collision:** Hitting a wall mid-swing triggers `ExecutePlayerReactionGuardJustRepelled` (`"CutReverse"` + `"PlayerGuard"` haptic rumble and root-motion knockback) and emits the game's native `HitReaction` guard-impact sound effect at the wall hit point (metallic guard clang for swords & Megaton Hammer; Deku Stick weapon impact for Deku Stick, without double-playing on real enemy blocks). Deku Stick also sets the AS blackboard `WeaponType` to `SmallSword` (`1`) so it plays Young Link's exact compact Kokiri Sword `"CutReverse"` recoil.
 - **Targeted Weapons (All 7 Melee Weapons):**
   - **Slot 0 (Swords):** Kokiri Sword, Master Sword, Giant's Knife, Broken Giant's Knife, Biggoron's Sword
   - **Slot 1 (Melee C-Items):** Deku Stick, Megaton Hammer
@@ -36,7 +36,9 @@ Should work on other recomp projects targeting the same game version (`1.1.1` / 
 ## How It Works
 1. **Reaction Hook (`main+0x0082BE60`, VMA `0x8084be60`):** Inside `SelectorPlayerSchedulerReaction::selectChild`, replaces the `playerComp->flags_30 & 0x80` check with `bl 0x83c66200; cbnz w0, 0x8084c134`.
 2. **Deku Stick `"CutReverse"` Recoil Hook (`main+0x027FB148`, VMA `0x8281b148`):** Inside `ExecutePlayerReactionGuardJustRepelled::enter_`, redirects `PlayerComponent_requestAnimState` to `0x83c66540`. When Deku Stick is active (`equippedItemId == 0` and slot `0` is not drawn), it sets `ASBlackboard::setInt(bb, playerComp->asParamIdWeaponType, WEAPON_TYPE_SMALL_SWORD)` before tail-calling `0x80953270` with `"CutReverse"`.
-3. **Environment Collision Helper (`main+0x03C46200`, VMA `0x83c66200`, 680 bytes):**
-   - Preserves vanilla `playerComp->flags_30 & 0x80` recoil.
+3. **Environment Collision Helper (`main+0x03C46200`, VMA `0x83c66200`, 724 bytes):**
+   - Preserves vanilla `playerComp->flags_30 & 0x80` recoil (bypassing wall SFX so real enemy blocks never double-play).
    - Requires an active melee attack `ActionId` (`0x70..0x74`, `0x76`, `0x78`, `0x7c`, `0x7d`, or `0xf2`) and a drawn melee weapon (`0x804c8a60`) in slot `0` (all swords) or slot `1` (`DekuStick = 0` / `Hammer = 7`).
-   - Preserves actor/enemy-hit priority (`0x804ca590`), enforces `tip.y >= player.y + 0.30f`, applies `75%` horizontal ray pullback uniformly, and confirms wall height with two horizontal rays (`tip.y` and `tip.y + 0.45f`) via `Physics_castRay` (`0x8061f750`) with `|hitNormal.y| <= 0.35f`.
+   - Preserves actor/enemy-hit priority (`0x804ca590`), enforces `tip.y >= player.y + 0.30f`, applies `75%` horizontal ray pullback uniformly, confirms wall height with two horizontal rays (`tip.y` and `tip.y + 0.45f`) via `Physics_castRay` (`0x8061f750`) with `|hitNormal.y| <= 0.35f`, and invokes the wall-impact SFX helper on confirmed wall hits.
+4. **Wall-Impact Sound Helper (`main+0x03C46640`, VMA `0x83c66640`, 544 bytes):**
+   - Builds a stack-local `HitReactionEmitArg` with `HitReactionType = "Guard"` (`0x83f19860`) and `SoundTargetAffiliation = "Enemy"` (`0x83f197e8`) via `HitReaction_lookupXLinkProp` (`0x82e4f680`), sets `HitWeaponType = SwordMaster (1)` / `SoundMaterial = Metal (6)` for swords & Megaton Hammer (or `HitWeaponType = DekuStick (5)` / `SoundMaterial = Stone (3)` for Deku Stick), and emits 3D spatial audio at `hitPos` through `ContactSoundEmitter::emit` (`0x807e76a0`).
