@@ -1,22 +1,24 @@
 # Sword Environment Collision — Ocarina of Time (Switch 2)
 
-An ExeFS-only code mod for *The Legend of Zelda: Ocarina of Time* (Nintendo Switch 2) that causes all of Link's melee weapons to **stagger/recoil against solid environment walls** using the same `GuardJustRepelled` (`"CutReverse"`) reaction triggered when hitting a parrying enemy.
+An ExeFS-only code mod for *The Legend of Zelda: Ocarina of Time* (Nintendo Switch 2) that causes all of Link's melee weapons to **stagger/recoil against solid environment walls** using the same `GuardJustRepelled` (`"CutReverse"`) reaction triggered when hitting a parrying enemy, paired with per-sword wall-impact audio and a distinct audio cue when striking bomb-destructible walls and boulders.
 
 ## Features
-- **Enemy-Parry Stagger & Impact Sound on Wall Collision:** Hitting a wall mid-swing triggers `ExecutePlayerReactionGuardJustRepelled` (`"CutReverse"` + `"PlayerGuard"` haptic rumble and root-motion knockback) and emits the game's native `HitReaction` guard-impact sound effect at the wall hit point (metallic guard clang for swords & Megaton Hammer; Deku Stick weapon impact for Deku Stick, without double-playing on real enemy blocks). Deku Stick also sets the AS blackboard `WeaponType` to `SmallSword` (`1`) so it plays Young Link's exact compact Kokiri Sword `"CutReverse"` recoil.
+- **Enemy-Parry Stagger on Wall Collision:** Hitting a solid wall mid-swing triggers `ExecutePlayerReactionGuardJustRepelled` (`"CutReverse"` + `"PlayerGuard"` haptic rumble and root-motion knockback). Deku Stick sets the AS blackboard `WeaponType` to `SmallSword` (`1`) so it plays Young Link's compact Kokiri Sword `"CutReverse"` recoil.
+- **Per-Sword Wall-Impact & Bombable-Surface Audio:**
+  - **Swords vs. Normal Walls:** Emits each sword's distinct metallic wall-impact clip directly via `ReactionHit` SLink2 (`mode = 1`, positioned at the 3D wall-impact point): `Hit_Mukou_AdditionalSword_Kokiri_01`, `Master_01`, `Giant_01`, or `Broken_01` (without double-playing on real enemy blocks).
+  - **Swords vs. Bomb-Destructible Walls & Boulders:** Detects bomb-destructible obstacles (excluding hammer-only boulders) and plays `Hit_Mukou_AdditionalSword_Broken_01` so bombable secrets can be identified by ear.
+  - **Deku Stick:** Plays `Hit_Obj_DekuStick` (`SoundMaterial = Stone`) on normal walls and `Guard` → `Guard_01` (`SE_ReactionHit_Guard_MetalShield00`, `SoundMaterial = Metal`) on bombable surfaces via `ContactSoundEmitter::emit`.
 - **Targeted Weapons (All 7 Melee Weapons):**
   - **Slot 0 (Swords):** Kokiri Sword, Master Sword, Giant's Knife, Broken Giant's Knife, Biggoron's Sword
   - **Slot 1 (Melee C-Items):** Deku Stick, Megaton Hammer
   - *(Non-melee C-items — Slingshot, Bow, Boomerang, Hookshot, Longshot, Bombs, Bombchu, Deku Nuts, Bottles, Ocarina, Magic — are excluded.)*
-- **Active-Hitbox & Forward-Hemisphere Gating (Back-to-Wall Protection):**
-  - **Active Hitbox Window:** Requires both an active melee attack `ActionId` (`BasicAttack`, `JumpAttack`, `DodgeAttack`, etc.) **and** an active weapon hitbox (`AttackComponent->activeAttackMask != 0`) — wind-up (backswing), recovery (follow-through), and running/idling unsheathed never trigger false collisions.
+- **Back-to-Wall & Gameplay Safeguards:**
+  - **Active Attack Action Gating:** Requires an active melee attack `ActionId` (`BasicAttack`, `LargeAttack`, `JumpAttack`, `DodgeAttack`, `ThrustAttack`, `InterruptHammer`, etc.) — running or idling unsheathed never triggers collisions, and Spin Attack (`0x75` / `0x77`) remains exempt.
   - **Forward-Hemisphere (±90°) Filter:** Compares the weapon tip's horizontal offset against Link's facing direction (`PlayerComponent_getForwardDir`) and ignores tips behind Link's shoulders (`dot <= 0`), so attacking with your back against a wall never snags on the rear wall.
-- **Stair, Slope & Gameplay Safeguards:**
-  - **Two-Ray Wall-Height Check (`tip.y` & `tip.y + 0.45m`):** When the primary horizontal ray hits a vertical surface, a second confirmation ray is cast `0.45m` higher — stepped stair risers and low curbs miss in open air above the stairs, while true vertical walls hit both rays.
-  - **Vertical-Wall Normal Filter:** Inspects `PhysicsRayCast.hitNormal.y` and ignores walkable ramps and slopes (`|hitNormal.y| > 0.35f`).
+  - **Two-Ray Wall-Height Check (`tip.y` & `tip.y + 0.45m`):** Confirms a true vertical wall with a second ray `0.45m` higher so stepped stair risers and low curbs miss in open air above the stairs.
+  - **Vertical-Wall Normal Filter:** Ignores walkable ramps and slopes (`|hitNormal.y| > 0.35f`).
   - **Uniform 75% Raycast Pullback:** Pulls the horizontal environment raycast endpoint to `75%` of the link-to-tip distance for all 7 melee weapons while retaining **100% of every weapon's real combat hitbox**.
-  - **Floor Clearance:** Ignores tips below `player.y + 0.30f` to avoid false staggers on floors and Jump Attack ground slams.
-  - **Enemy/Actor Priority & Spin Attack Exemption:** Skips wall recoil when the weapon's attack sensor hit an enemy/pot/bush/switch, and keeps Spin Attack (`0x75` / `0x77`) exempt.
+  - **Floor Clearance & Enemy Priority:** Ignores tips below `player.y + 0.30f` and yields to real enemy/actor weapon sensor hits (while still allowing bombable walls/boulders with a `Tg` sensor to recoil and play the bombable cue).
 - **ExeFS-Only:** Zero RomFS edits — compatible with texture, model, and HUD mods.
 
 ## Supported Versions
@@ -37,10 +39,15 @@ Should work on other recomp projects targeting the same game version (`1.1.1` / 
 
 ## How It Works
 1. **Reaction Hook (`main+0x0082BE60`, VMA `0x8084be60`):** Inside `SelectorPlayerSchedulerReaction::selectChild`, replaces the `playerComp->flags_30 & 0x80` check with `bl 0x83c66200; cbnz w0, 0x8084c134`.
-2. **Deku Stick `"CutReverse"` Recoil Hook (`main+0x027FB148`, VMA `0x8281b148`):** Inside `ExecutePlayerReactionGuardJustRepelled::enter_`, redirects `PlayerComponent_requestAnimState` to `0x83c66540`. When Deku Stick is active (`equippedItemId == 0` and slot `0` is not drawn), it sets `ASBlackboard::setInt(bb, playerComp->asParamIdWeaponType, WEAPON_TYPE_SMALL_SWORD)` before tail-calling `0x80953270` with `"CutReverse"`.
-3. **Environment Collision Helper (`main+0x03C46200`, VMA `0x83c66200`, 788 bytes):**
+2. **Deku Stick `"CutReverse"` Recoil Hook (`main+0x027FB148`, VMA `0x8281b148`):** Inside `ExecutePlayerReactionGuardJustRepelled::enter_`, redirects `PlayerComponent_requestAnimState` to Cave 2 (`0x83c66680`, 156 bytes). When Deku Stick is active (`equippedItemId == 0` and slot `0` is not drawn), it sets `ASBlackboard::setInt(bb, playerComp->asParamIdWeaponType, WEAPON_TYPE_SMALL_SWORD)` before tail-calling `0x80953270` with `"CutReverse"`.
+3. **Cave 1 — Environment Collision Helper (`main+0x03C46200`, VMA `0x83c66200`, 884 bytes):**
    - Preserves vanilla `playerComp->flags_30 & 0x80` recoil (bypassing wall SFX so real enemy blocks never double-play).
-   - Requires an active melee attack `ActionId` (`0x70..0x74`, `0x76`, `0x78`, `0x7c`, `0x7d`, or `0xf2`), an active attack hitbox (`AttackComponent` at `+0x410`, `activeAttackMask` at `+0x174 != 0`), and a drawn melee weapon (`0x804c8a60`) in slot `0` (all swords) or slot `1` (`DekuStick = 0` / `Hammer = 7`).
-   - Preserves actor/enemy-hit priority (`0x804ca590`), enforces `tip.y >= player.y + 0.30f`, rejects weapon tips behind Link's facing direction (`PlayerComponent_getForwardDir` `0x82e98500`, `dot <= 0`), applies `75%` horizontal ray pullback uniformly, confirms wall height with two horizontal rays (`tip.y` and `tip.y + 0.45f`) via `Physics_castRay` (`0x8061f750`) with `|hitNormal.y| <= 0.35f`, and invokes the wall-impact SFX helper on confirmed wall hits.
-4. **Wall-Impact Sound Helper (`main+0x03C46640`, VMA `0x83c66640`, 544 bytes):**
-   - Builds a stack-local `HitReactionEmitArg` with `HitReactionType = "Guard"` (`0x83f19860`) and `SoundTargetAffiliation = "Enemy"` (`0x83f197e8`) via `HitReaction_lookupXLinkProp` (`0x82e4f680`), sets `HitWeaponType = SwordMaster (1)` / `SoundMaterial = Metal (6)` for swords & Megaton Hammer (or `HitWeaponType = DekuStick (5)` / `SoundMaterial = Stone (3)` for Deku Stick), and emits 3D spatial audio at `hitPos` through `ContactSoundEmitter::emit` (`0x807e76a0`).
+   - Validates active melee attack `ActionId`, drawn slot `0` (swords) or slot `1` (Deku Stick / Megaton Hammer), `tip.y >= player.y + 0.30f`, forward-hemisphere (±90°) filter (`0x82e98500`), 75% pullback, and two-ray wall-height confirmation (`tip.y` and `tip.y + 0.45f`, `|hitNormal.y| <= 0.35f`) via `Physics_castRay` (`0x8061f750`).
+   - Classifies the hit surface via Cave 4, resolves the equipped sword timbre via Cave 5, and calls Cave 3 to emit the wall-impact sound.
+4. **Cave 3 — Wall-Impact Sound Helper (`main+0x03C46740`, VMA `0x83c66740`, 1212 bytes):**
+   - **Swords & Hammer:** Resolves the `"ReactionHit"` actor from `ContactSoundEffectMgr::actorListHead` (`0x84ca29b8`), emits the exact `Hit_Mukou_AdditionalSword_*_01` SLink2 leaf via `XLinkComponent_searchAndEmit` (`0x8045fd50`, `mode = 1`), and sets the emitted SLink2 event's 3D world position to `hitPos`.
+   - **Deku Stick:** Emits via `ContactSoundEmitter::emit` (`0x807e76a0`) with `HitIneffectual___Object` + `SoundMaterial = Stone (3)` on normal walls, and `GuardArrow___Player` + `SoundMaterial = Metal (21)` on bombable surfaces.
+5. **Cave 4 — Bomb-Destructible Surface Check (`main+0x03C46CC0`, VMA `0x83c66cc0`, 452 bytes):**
+   - Resolves `hitRigidBody->userData (+0x108)` → `ActorUserData` → `Actor*` → `LifeComponent (+0x2b8)` → `DamageParameters` → `AttackTypeDamageRates` (`0x804a6f30`) and returns `true` when `DamageRates[Bomb] > 0.0f` and either `DamageRates[Normal] <= 0.0f` or `ShatterParam` requires bombs (excluding hammer-only boulders).
+6. **Cave 5 — Equipped Sword Timbre Lookup (`main+0x03C46EB0`, VMA `0x83c66eb0`, 168 bytes):**
+   - Resolves slot `0`'s equipped weapon actor (`0x8022e220`) and maps `WeaponComponent` type/subtype (`0x82d2e8b0`, `0x82d2a870`) to `HitWeaponType` (`Kokiri = 0`, `Master = 1`, `Biggoron/Giant = 3`, `Broken = 4`).
