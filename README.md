@@ -38,16 +38,18 @@ Longshot v4.3+ natively applies ExeFS `.pchtxt` patches during build:
 Should work on other recomp projects targeting the same game version (`1.1.1` / `v131072`) with ExeFS `.pchtxt` support.
 
 ## How It Works
-1. **Reaction Hook (`main+0x0082BE60`, VMA `0x8084be60`):** Inside `SelectorPlayerSchedulerReaction::selectChild`, replaces the `playerComp->flags_30 & 0x80` check with `bl 0x83c66200; cbnz w0, 0x8084c134`.
-2. **Deku Stick `"CutReverse"` Recoil Hook (`main+0x027FB148`, VMA `0x8281b148`):** Inside `ExecutePlayerReactionGuardJustRepelled::enter_`, redirects `PlayerComponent_requestAnimState` to Cave 2 (`0x83c66680`, 156 bytes). When Deku Stick is active (`equippedItemId == 0` and slot `0` is not drawn), it sets `ASBlackboard::setInt(bb, playerComp->asParamIdWeaponType, WEAPON_TYPE_SMALL_SWORD)` before tail-calling `0x80953270` with `"CutReverse"`.
-3. **Cave 1 — Environment Collision Helper (`main+0x03C46200`, VMA `0x83c66200`, 884 bytes):**
+All 5 code caves are placed exclusively in untouched 28-byte `.text` alignment zero-padding slots (with the 4 SLink2 key strings in `.rodata` trailing zero-padding at `main+0x0484C800`), leaving `main+0x03C46000..0x03C47000` completely untouched for full compatibility with **Longshot**, **Lichii** (including built-in Dynamic FPS / FPS Unlock / Texture Pool / Text Speed / Epona Jump), and other merged ExeFS mods.
+
+1. **Reaction Hook (`main+0x0082BE60`, VMA `0x8084be60`):** Inside `SelectorPlayerSchedulerReaction::selectChild`, replaces the `playerComp->flags_30 & 0x80` check with `bl 0x81b16aa4; cbnz w0, 0x8084c134`.
+2. **Deku Stick `"CutReverse"` Recoil Hook (`main+0x027FB148`, VMA `0x8281b148`):** Inside `ExecutePlayerReactionGuardJustRepelled::enter_`, redirects `PlayerComponent_requestAnimState` to Cave 2 (`0x81b18f64`, 7 × 28-byte slots). When Deku Stick is active (`equippedItemId == 0` and slot `0` is not drawn), it sets `ASBlackboard::setInt(bb, playerComp->asParamIdWeaponType, WEAPON_TYPE_SMALL_SWORD)` before tail-calling `0x80953270` with `"CutReverse"`.
+3. **Cave 1 — Environment Collision Helper (entry `main+0x01AF6AA4`, VMA `0x81b16aa4`, 37 × 28-byte slots):**
    - Preserves vanilla `playerComp->flags_30 & 0x80` recoil (bypassing wall SFX so real enemy blocks never double-play).
    - Validates active melee attack `ActionId`, drawn slot `0` (swords) or slot `1` (Deku Stick / Megaton Hammer), `tip.y >= player.y + 0.30f`, forward-hemisphere (±90°) filter (`0x82e98500`), 75% pullback, and two-ray wall-height confirmation (`tip.y` and `tip.y + 0.45f`, `|hitNormal.y| <= 0.35f`) via `Physics_castRay` (`0x8061f750`).
    - Classifies the hit surface via Cave 4, resolves the equipped sword timbre via Cave 5, and calls Cave 3 to emit the wall-impact sound.
-4. **Cave 3 — Wall-Impact Sound Helper (`main+0x03C46740`, VMA `0x83c66740`, 1212 bytes):**
+4. **Cave 3 — Wall-Impact Sound Helper (entry `main+0x01DFCA04`, VMA `0x81e1ca04`, 41 × 28-byte slots; strings in `.rodata` `main+0x0484C800`):**
    - **Swords & Hammer:** Resolves the `"ReactionHit"` actor from `ContactSoundEffectMgr::actorListHead` (`0x84ca29b8`), emits the exact `Hit_Mukou_AdditionalSword_*_01` SLink2 leaf via `XLinkComponent_searchAndEmit` (`0x8045fd50`, `mode = 1`), and sets the emitted SLink2 event's 3D world position to `hitPos`.
    - **Deku Stick:** Emits via `ContactSoundEmitter::emit` (`0x807e76a0`) with `HitIneffectual___Object` + `SoundMaterial = Stone (3)` on normal walls, and `GuardArrow___Player` + `SoundMaterial = Metal (21)` on bombable surfaces.
-5. **Cave 4 — Bomb-Destructible Surface Check (`main+0x03C46CC0`, VMA `0x83c66cc0`, 452 bytes):**
+5. **Cave 4 — Bomb-Destructible Surface Check (entry `main+0x01AF9CE4`, VMA `0x81b19ce4`, 19 × 28-byte slots):**
    - Resolves `hitRigidBody->userData (+0x108)` → `ActorUserData` → `Actor*` → `LifeComponent (+0x2b8)` → `DamageParameters` → `AttackTypeDamageRates` (`0x804a6f30`) and returns `true` when `DamageRates[Bomb] > 0.0f` and either `DamageRates[Normal] <= 0.0f` or `ShatterParam` requires bombs (excluding hammer-only boulders).
-6. **Cave 5 — Equipped Sword Timbre Lookup (`main+0x03C46EB0`, VMA `0x83c66eb0`, 168 bytes):**
+6. **Cave 5 — Equipped Sword Timbre Lookup (entry `main+0x01AFC244`, VMA `0x81b1c244`, 7 × 28-byte slots):**
    - Resolves slot `0`'s equipped weapon actor (`0x8022e220`) and maps `WeaponComponent` type/subtype (`0x82d2e8b0`, `0x82d2a870`) to `HitWeaponType` (`Kokiri = 0`, `Master = 1`, `Biggoron/Giant = 3`, `Broken = 4`).
