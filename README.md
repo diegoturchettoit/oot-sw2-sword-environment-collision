@@ -1,24 +1,19 @@
 # Sword Environment Collision — Ocarina of Time (Switch 2)
 
-An ExeFS-only code mod for *The Legend of Zelda: Ocarina of Time* (Nintendo Switch 2) that causes all of Link's melee weapons to **stagger/recoil against solid environment walls** using the same `GuardJustRepelled` (`"CutReverse"`) reaction triggered when hitting a parrying enemy, paired with per-sword wall-impact audio and a distinct audio cue when striking bomb-destructible walls and boulders.
+An ExeFS-only code mod for *The Legend of Zelda: Ocarina of Time* (Nintendo Switch 2) that causes all of Link's melee weapons to **stagger/recoil against solid environment walls**.
 
 ## Features
-- **Enemy-Parry Stagger on Wall Collision:** Hitting a solid wall mid-swing triggers `ExecutePlayerReactionGuardJustRepelled` (`"CutReverse"` + `"PlayerGuard"` haptic rumble and root-motion knockback). Deku Stick sets the AS blackboard `WeaponType` to `SmallSword` (`1`) so it plays Young Link's compact Kokiri Sword `"CutReverse"` recoil.
-- **Per-Sword Wall-Impact & Bombable-Surface Audio:**
-  - **Swords vs. Normal Walls:** Emits each sword's distinct metallic wall-impact clip directly via `ReactionHit` SLink2 (`mode = 1`, positioned at the 3D wall-impact point): `Hit_Mukou_AdditionalSword_Kokiri_01`, `Master_01`, `Giant_01`, or `Broken_01` (without double-playing on real enemy blocks).
-  - **Swords vs. Bomb-Destructible Walls & Boulders:** Detects bomb-destructible obstacles (excluding hammer-only boulders) and plays `Hit_Mukou_AdditionalSword_Broken_01` so bombable secrets can be identified by ear.
-  - **Deku Stick:** Plays `Hit_Obj_DekuStick` (`SoundMaterial = Stone`) on normal walls and `Guard` → `Guard_01` (`SE_ReactionHit_Guard_MetalShield00`, `SoundMaterial = Metal`) on bombable surfaces via `ContactSoundEmitter::emit`.
-- **Targeted Weapons (All 7 Melee Weapons):**
-  - **Slot 0 (Swords):** Kokiri Sword, Master Sword, Giant's Knife, Broken Giant's Knife, Biggoron's Sword
-  - **Slot 1 (Melee C-Items):** Deku Stick, Megaton Hammer
-  - *(Non-melee C-items — Slingshot, Bow, Boomerang, Hookshot, Longshot, Bombs, Bombchu, Deku Nuts, Bottles, Ocarina, Magic — are excluded.)*
+- **Enemy-Parry Stagger on Wall Collision.
+- **Per-Sword Wall-Impact & Bombable-Surface Audio**
+  - **Swords vs. Normal Walls**.
+  - **Swords vs. Bomb-Destructible Walls & Boulders:** Plays different sound for bomb-destructible obstacles.
 - **Back-to-Wall & Gameplay Safeguards:**
-  - **Active Attack Action Gating:** Requires an active melee attack `ActionId` (`BasicAttack`, `LargeAttack`, `JumpAttack`, `DodgeAttack`, `ThrustAttack`, `InterruptHammer`, etc.) — running or idling unsheathed never triggers collisions, and Spin Attack (`0x75` / `0x77`) remains exempt.
-  - **Forward-Hemisphere (±90°) Filter:** Compares the weapon tip's horizontal offset against Link's facing direction (`PlayerComponent_getForwardDir`) and ignores tips behind Link's shoulders (`dot <= 0`), so attacking with your back against a wall never snags on the rear wall.
-  - **Two-Ray Wall-Height Check (`tip.y` & `tip.y + 0.45m`):** Confirms a true vertical wall with a second ray `0.45m` higher so stepped stair risers and low curbs miss in open air above the stairs.
-  - **Vertical-Wall Normal Filter:** Ignores walkable ramps and slopes (`|hitNormal.y| > 0.35f`).
-  - **Uniform 75% Raycast Pullback:** Pulls the horizontal environment raycast endpoint to `75%` of the link-to-tip distance for all 7 melee weapons while retaining **100% of every weapon's real combat hitbox**.
-  - **Floor Clearance & Enemy Priority:** Ignores tips below `player.y + 0.30f` and yields to real enemy/actor weapon sensor hits (while still allowing bombable walls/boulders with a `Tg` sensor to recoil and play the bombable cue).
+  - **Active Attack Action Gating:** Running or idling unsheathed never triggers collisions, and Spin Attack remains exempt.
+  - **Forward-Hemisphere (±90°) Filter:** Compares the weapon tip's horizontal offset against Link's facing direction and ignores tips behind Link's shoulders, so attacking with your back against a wall never snags on the rear wall.
+  - **Two-Ray Wall-Height Check:** Confirms a true vertical wall with a second ray higher so stepped stair risers and low curbs miss in open air above the stairs.
+  - **Vertical-Wall Normal Filter:** Ignores walkable ramps and slopes.
+  - **Uniform Raycast Pullback:** Pulls the horizontal environment raycast endpoint to `75%` of the link-to-tip distance for all 7 melee weapons while retaining **100% of every weapon's real combat hitbox**.
+  - **Floor Clearance & Enemy Priority:** Ignores tips below and yields to real enemy/actor weapon sensor hits (while still allowing bombable walls/boulders with a sensor to recoil and play the bombable cue).
 - **ExeFS-Only:** Zero RomFS edits — compatible with texture, model, and HUD mods.
 
 ## Supported Versions
@@ -35,7 +30,7 @@ Longshot v4.3+ natively applies ExeFS `.pchtxt` patches during build:
 3. Open **Longshot Launcher** → **Mods** tab, enable **SwordEnvironmentCollision**, and rebuild when prompted so Longshot recompiles the patched functions into the game executable.
 
 ### Other Recomps **(Not Maintained)**:
-Should work on other recomp projects targeting the same game version (`1.1.1` / `v131072`) with ExeFS `.pchtxt` support.
+Should work on other recomp projects targeting the same game version (`1.1.1` / `v131072`) with ExeFS `.pchtxt` support, a IPS version is provided in the release.
 
 ## How It Works
 All 5 code caves are placed exclusively in untouched 28-byte `.text` alignment zero-padding slots (with the 4 SLink2 key strings in `.rodata` trailing zero-padding at `main+0x0484C800`), leaving `main+0x03C46000..0x03C47000` completely untouched for full compatibility with **Longshot**, **Lichii** (including built-in Dynamic FPS / FPS Unlock / Texture Pool / Text Speed / Epona Jump), and other merged ExeFS mods.
